@@ -1,6 +1,6 @@
 # Usage Negotiation — Reading and Changing Rates, Grants, and Policies
 
-Read this before touching anything usage-related on a line. The governing invariant from `SKILL.md` holds throughout: **the catalog is read-only.** Negotiation is additive and reversible — every change lands on a line-level shadow record, never on the catalog definitions. If a request can only be satisfied by editing the catalog, say so and stop.
+Read this before touching anything usage-related on a line. The governing rule (core rule 12 in `SKILL.md`) holds throughout: **usage negotiation is additive and catalog-neutral.** Every change lands on a line-level shadow record, never on the catalog rate/grant/policy definitions. (Bulk catalog loading via `importCatalogProducts` is a separate, intended catalog write — not negotiation — and is out of scope here.) If a negotiation request can only be satisfied by editing the catalog, say so and stop.
 
 All paths are under `/services/data/v68.0`. Every write goes through Place Sales Transaction (`POST /connect/rev/sales-transaction/actions/place`) with `catalogRatesPref: "Skip"` (the initial `Fetch` already created the records). Every read is a line-scoped `usage-details` GET.
 
@@ -55,6 +55,20 @@ ORDER BY RateCardEntry.UsageResource.Name
 
 Where `usage-details` returns paired identifiers (e.g. a `"base,tier"` rate-card-entry pair, or paired negotiable flags), split on the comma and use the position you need. When a side is empty the field can come back as a literal `","` — never send `","` or an empty segment as an id; treat it as "no record on that side."
 
+## The five edit axes
+
+A usage line can be changed along five independent axes. Each is its own request with its own verification; never derive one from another, and never touch an axis the user did not name. Axes 1 and 2 are ordinary edits handled by the quote/line flow in `SKILL.md`; this file covers axes 3–5.
+
+| Axis | What | Record | Where |
+|---|---|---|---|
+| 1 | Line commercials — quantity, discount, dates, term | `QuoteLineItem` / `OrderItem` | ordinary line edit (`SKILL.md`) |
+| 2 | Header fields — payment terms, etc. | `Quote` / `Order` | ordinary header edit (`SKILL.md`) |
+| 3 | Commitment and grant amounts | `QuotLineItmUseRsrcGrant.GrantQuantity` | below |
+| 4 | Resource rates and tiers | `QuoteLineRateCardEntry`, `QuoteLineRateAdjustment` | below |
+| 5 | Policy governance | `QuotLineItmUsageRsrcPlcy` | below |
+
+Quantity (axis 1) and committed amount (axis 3) are different axes and never substitute for each other.
+
 ## Preflight before any write
 
 Before every negotiation write:
@@ -69,8 +83,8 @@ Show the proposed change, get an explicit yes, then write. The preview ends the 
 
 The committed amount, or an included allowance, is `QuotLineItmUseRsrcGrant.GrantQuantity` on the resource it applies to. It is **independent of line quantity** — quantity is never a multiplier for it, and changing one must never change the other.
 
-- A **committed amount** ("$1.5M commit", "25,000 tokens") is `GrantQuantity` on the commitment's currency/token/usage resource, on a `Type = Commit` grant row. The commitment line itself stays at `Quantity: 1` (an ordinary line field) and is priced from its own `PricebookEntry`.
-- An **included grant** ("500 units included", "license with a grant") is `GrantQuantity` on a `Type = Grant` row on the anchor's resource.
+- A **committed amount** ("$1.5M commit", "25,000 tokens") is `GrantQuantity` on the commitment's currency/token/usage resource, on a `GrantType = Commit` grant row. The commitment line itself stays at `Quantity: 1` (an ordinary line field) and is priced from its own `PricebookEntry`.
+- An **included grant** ("500 units included", "license with a grant") is `GrantQuantity` on a `GrantType = Grant` row on the anchor's resource.
 
 PATCH the grant record through Place Sales Transaction:
 
@@ -92,7 +106,7 @@ PATCH the grant record through Place Sales Transaction:
 
 A granted resource is not a blanket allowance: a product's grant may be zero on some resources and non-zero on others, so "license with a grant" can mean one resource is included and the rest are pay-as-you-go. Read the per-resource grant quantities and name the resources that actually carry an allowance.
 
-**Verify:** re-read `usage-details`; `GrantQuantity` reads back on the intended `Type`/resource row, and the other number (line quantity) is unchanged.
+**Verify:** re-read `usage-details`; `GrantQuantity` reads back on the intended `GrantType`/resource row, and the other number (line quantity) is unchanged.
 
 ## Axis 4 — Rates and tiers
 
@@ -135,13 +149,14 @@ Tier overrides are `QuoteLineRateAdjustment` records, children of the **tier-car
       { "referenceId": "tier1", "record": {
           "attributes": { "type": "QuoteLineRateAdjustment", "method": "POST" },
           "QuoteLineRateCardEntryId": "<tierRceId>",
-          "Name": "Tier 1", "AdjustmentType": "Percent", "AdjustmentValue": 10,
+          "Name": "Tier 1", "AdjustmentType": "Percentage", "AdjustmentValue": 10,
           "LowerBound": 0, "UpperBound": 1000 } }
     ]
   }
 }
 ```
 
+- `AdjustmentType` is a restricted picklist: `Percentage`, `Amount`, or `Override` (not `Percent`). The same values apply on the order side (`OrderItemRateAdjustment`).
 - Attach tiers to the **tier-card** entry, never the base-card entry.
 - `UpperBound` is **exclusive** — a tier applying up to 999 has an `UpperBound` of 1000. Omit `UpperBound` on the top (open-ended) tier rather than using a sentinel.
 - `QuoteLineRateCardEntryId` is set on create only.

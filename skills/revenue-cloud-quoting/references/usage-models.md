@@ -8,10 +8,10 @@ Read this before building a line for a usage product. Choosing the wrong model p
 
 | `UsageModelType` | What it is | Grant row | Line policy |
 |---|---|---|---|
-| `Anchor` | The consumable subscription. Usage is recorded against an anchor | `Type = Grant` — the included allowance | Rating-frequency policy; also takes aggregation and overage |
-| `Commit` | Discounts the **anchor's** rate. Carries no allowance of its own | `Type = Commit` — the committed amount | Commitment policy only |
-| `CommitmentQuantity` | A commitment expressed in consumption units (e.g. CPU minutes, TB) | `Type = Commit` | Commitment policy only |
-| `CommitmentSpend` | A commitment expressed in money, through a currency-category resource | `Type = Commit` on the currency resource | Commitment policy only |
+| `Anchor` | The consumable subscription. Usage is recorded against an anchor | `GrantType = Grant` — the included allowance | Rating-frequency policy; also takes aggregation and overage |
+| `Commit` | Discounts the **anchor's** rate. Carries no allowance of its own | `GrantType = Commit` — the committed amount | Commitment policy only |
+| `CommitmentQuantity` | A commitment expressed in consumption units (e.g. CPU minutes, TB) | `GrantType = Commit` | Commitment policy only |
+| `CommitmentSpend` | A commitment expressed in money, through a currency-category resource | `GrantType = Commit` on the currency resource | Commitment policy only |
 
 A `Commit` line **has no base rates of its own** — its value is in percentage tier adjustments against the **anchor** line it discounts. When reading a commitment's economics, read the anchor line's `usage-details`, not the commitment line's and not the catalog.
 
@@ -33,7 +33,7 @@ Once a usage product **is** requested, a request carries up to three independent
 | "add a commit / minimum spend" | **Add a second line** for a commitment product | a second line | ordinary line create/add (`SKILL.md`) |
 | "1,000 seats / licenses / users", "quantity 250" | **Line quantity** | `QuoteLineItem.Quantity` | ordinary line field (`SKILL.md`) |
 | "$1.5M", "25,000 tokens" attached to a commit | The **committed amount** | `QuotLineItmUseRsrcGrant.GrantQuantity` | usage grant write (`usage-negotiation.md`) |
-| "included", "N units included" (no commit) | An **included grant** | `GrantQuantity` on a `Type = Grant` row | usage grant write (`usage-negotiation.md`) |
+| "included", "N units included" (no commit) | An **included grant** | `GrantQuantity` on a `GrantType = Grant` row | usage grant write (`usage-negotiation.md`) |
 
 So *"add a $1.5M minimum commit for [anchor], 1,000 seats"* resolves to: an anchor line at `Quantity: 1000`, plus a `CommitmentSpend` line at `Quantity: 1`, with `GrantQuantity: 1500000` on that commitment line's currency resource. Three facts, three places, no question needed.
 
@@ -46,12 +46,12 @@ So *"add a $1.5M minimum commit for [anchor], 1,000 seats"* resolves to: an anch
 
 ## Grant versus commitment — same object, different meaning
 
-Both live on `QuotLineItmUseRsrcGrant` with a `GrantQuantity`, distinguished by `Type`:
+Both live on `QuotLineItmUseRsrcGrant` with a `GrantQuantity`, distinguished by `GrantType` (a restricted picklist, `Grant` or `Commit`):
 
-- `Type = Grant` — an included allowance on an anchor resource.
-- `Type = Commit` — a committed amount on a commitment resource.
+- `GrantType = Grant` — an included allowance on an anchor resource.
+- `GrantType = Commit` — a committed amount on a commitment resource.
 
-Stating a committed amount sets `GrantQuantity` on the commitment's currency/token/usage resource; the commitment line's own `Quantity` stays at 1. Seat/license counts never appear here — they are line quantity on the anchor (axis 1). Changing one must never change the other.
+Stating a committed amount sets `GrantQuantity` on the commitment's currency/token/usage resource; the commitment line's own `Quantity` stays at 1. Seat/license counts never appear here — they are ordinary line quantity on the anchor (`QuoteLineItem.Quantity`, set in the quote/line flow, not here). Changing one must never change the other.
 
 ## Usage resources
 
