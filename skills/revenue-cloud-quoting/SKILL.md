@@ -1,6 +1,6 @@
 ---
 name: revenue-cloud-quoting
-description: Create, edit, reprice, approve, and convert Salesforce Revenue Cloud quotes and orders using Headless 360 (the Place Sales Transaction family) and direct Salesforce REST calls, with no revenue-cloud MCP. Covers quote and line create/update/delete, repricing, ramped quotes with groups and segments, quote-to-order, order activation, assetization, approval submit/review/recall, asset amend/renew/cancel, catalog product import, and SOQL/search lookups. Use this skill whenever the user mentions Revenue Cloud, RCA, a quote or quote lines, sales transaction, place or reprice, ramp deals, createOrdersFromQuote, activating an order, amending, renewing or cancelling assets, or quote approvals, even if they never name the API. For negotiating QuantumBit usage rates, grants, or commitments, use quantumbit-quote-usage instead.
+description: Create, edit, reprice, approve, and convert Salesforce Revenue Cloud quotes and orders using Headless 360 (the Place Sales Transaction family) and direct Salesforce REST calls, with no revenue-cloud MCP. Covers quote and line create/update/delete, repricing, ramped quotes with groups and segments, quote-to-order, order activation, assetization, approval submit/review/recall, asset amend/renew/cancel, catalog product import, and SOQL/search lookups. Also handles usage and consumption products on a quote or order: fetching catalog rates onto a usage line, and negotiating usage rates, tiers, grants, and commitment amounts. Use this skill whenever the user mentions Revenue Cloud, RCA, a quote or quote lines, sales transaction, place or reprice, ramp deals, createOrdersFromQuote, activating an order, amending/renewing/cancelling assets, quote approvals, or usage rates, tiers, grants, commits, or usage policies — even if they never name the API.
 ---
 
 # Revenue Cloud Quoting
@@ -46,8 +46,21 @@ The "RevCloud tool" column is kept so routing can be updated as RevCloud Tools a
 | `importCatalogProducts` | sObject Collections, then PCM reindex | POST `/composite/sobjects`, then `/connect/pcm/index/deploy` | `references/catalog-and-lookup.md` |
 | `soqlQuery` | Query REST | GET `/query/?q=<SOQL>` | `references/catalog-and-lookup.md` |
 | `searchRecords` | Search REST or PCM Products List | GET `/parameterizedSearch/` or POST `/connect/pcm/products` | `references/catalog-and-lookup.md` |
+| Resolve a usage product's model (anchor, commit, grant) | — (read-first) | — | `references/usage-models.md` |
+| Read a usage line's rates/tiers/grants/policies | Usage detail GET | GET `/commerce/quotes/line-items/{id}/usage-details` | `references/usage-negotiation.md` |
+| Negotiate usage rates, tiers, grants, commit amounts, policies | Headless Place (PATCH graph) with `catalogRatesPref: "Skip"` | POST `/connect/rev/sales-transaction/actions/place` | `references/usage-negotiation.md` |
 
 Read the matching reference file before building a request. The payload shapes are exact.
+
+## Usage and consumption products
+
+A line whose `Product2.UsageModelType` is non-null is a **usage product** (pay-as-you-go, metered, or a commitment). A quote or order can mix usage and ordinary lines freely — the create, line edits, reprice, quote-to-order, activation, assets, and approvals above apply to both. Usage products add three things on top, and only when a line is a usage product:
+
+1. **Fetching rates onto the line.** On the Place call that creates or adds a usage line, set `catalogRatesPref: "Fetch"`. It populates the line's rate-card entries, grants, and policy children from the catalog. The default is `Skip`, which creates a usage line with no rates, no grants, no policies, and no error — there is no backfill, so the fix is to delete and recreate. Use `Skip` on every follow-up call; re-fetching duplicates the rate-card entries. `catalogRatesPref` is honored only when Usage-Based Selling is enabled.
+2. **Reading usage detail.** Every usage read is rooted at a line id: `GET /commerce/quotes/line-items/{id}/usage-details` (and the `/commerce/sales-orders/line-items/{id}/` and `/asset-management/assets/{id}/` variants). It returns resources, base and tier rates, grants, policies, and the catalog values they shadow. Never survey the catalog rate model to explain a line.
+3. **Negotiating usage economics.** Rates, tiers, grants, commitment amounts, and governing policies are changed **additively, on quote-line shadow records** (`QuoteLineRateCardEntry`, `QuoteLineRateAdjustment`, `QuotLineItmUseRsrcGrant`, `QuotLineItmUsageRsrcPlcy`) — never by editing the catalog.
+
+When the request is about which usage model a product is (anchor vs commitment, grant vs committed amount), read `references/usage-models.md` first. When it is about viewing or changing usage rates, tiers, grants, commit amounts, or policies, read `references/usage-negotiation.md`. For an ordinary (non-usage) line, ignore all of this — `UsageModelType` is null and none of it applies.
 
 ## Core rules
 
@@ -63,17 +76,19 @@ These apply across every task. The reasons are included so you can handle cases 
 8. **Confirm before irreversible steps.** An activated order cannot be deleted, and activation auto-generates the BillingSchedule and Asset. State what will happen and get an explicit go-ahead before activating.
 9. **Usage-based products cannot be ramped.** Confirm the product is not usage-based before any ramp work.
 10. **Check preconditions that fail silently or late.** Activation needs the order shipping address set first. A ramped quote needs a non-null `SegmentType` on every ramped line before it becomes an order. Both are covered in their reference files.
+11. **Fetch rates for usage lines; never edit the catalog to negotiate.** When a line is a usage product (`Product2.UsageModelType` non-null), the Place call that creates or adds it must set `catalogRatesPref: "Fetch"` — the default `Skip` yields a usage line with no rates, grants, or policies and no error. Negotiate rates, tiers, grants, commit amounts, and policies additively on the quote-line shadow records; never write the catalog rate/grant/policy objects. See `references/usage-models.md` and `references/usage-negotiation.md`. For ordinary (non-usage) lines this does not apply.
 
 ## Workflow
 
 Work in stages and verify each one before moving on. Enter at whichever stage the request calls for.
 
-1. **Orient.** Resolve the account, price book, product, and PricebookEntry by SOQL (`references/catalog-and-lookup.md`).
-2. **Quote.** Create the quote and its lines in one Place call.
+1. **Orient.** Resolve the account, price book, product, and PricebookEntry by SOQL (`references/catalog-and-lookup.md`). For a usage product, confirm its model (`references/usage-models.md`).
+2. **Quote.** Create the quote and its lines in one Place call. For usage lines, set `catalogRatesPref: "Fetch"`.
 3. **Edit.** PATCH or DELETE lines through Place. Reprice if needed.
-4. **Approve.** Submit when the discount requires it, then review or recall.
-5. **Order.** Create orders from the quote, set the shipping address, then activate.
-6. **Assets.** Assetization is automatic on activation. Amend, renew, or cancel through the asset APIs.
+4. **Usage (usage lines only).** Read the line's usage detail, then negotiate rates, tiers, grants, commit amounts, or policies — additively on the shadow records (`references/usage-negotiation.md`).
+5. **Approve.** Submit when the discount requires it, then review or recall.
+6. **Order.** Create orders from the quote, set the shipping address, then activate.
+7. **Assets.** Assetization is automatic on activation. Amend, renew, or cancel through the asset APIs.
 
 After every write, verify with a read: `isSuccess`, the committed record, and `CalculationStatus`.
 

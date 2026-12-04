@@ -8,7 +8,7 @@ self-contained folder with a `SKILL.md` (frontmatter plus instructions) and opti
 
 | Skill | What it does |
 |---|---|
-| [revenue-cloud-quoting](skills/revenue-cloud-quoting/SKILL.md) | Create, edit, reprice, approve and convert quotes and orders through Headless 360 (Place Sales Transaction) and direct REST: ramped quotes, quote-to-order, activation, assetization, approvals, asset amend/renew/cancel, catalog lookup. |
+| [revenue-cloud-quoting](skills/revenue-cloud-quoting/SKILL.md) | Create, edit, reprice, approve and convert quotes and orders through Headless 360 (Place Sales Transaction) and direct REST: ramped quotes, usage models and negotiation, quote-to-order, activation, assetization, approvals, asset amend/renew/cancel, catalog lookup. |
 
 ## Layout
 
